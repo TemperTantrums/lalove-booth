@@ -192,6 +192,7 @@ body{background:#f0f7ff;color:var(--text);max-width:480px;margin:0 auto;padding:
           var shot = document.createElement('canvas');
           shot.width = video.videoWidth; shot.height = video.videoHeight;
           var x = shot.getContext('2d');
+          
           x.drawImage(video, 0, 0);
           shots[i] = shot;
           label.textContent = '📸';
