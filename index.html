@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La.Love Photobooth</title>
+<link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&family=Playfair+Display:ital,wght@1,600&display=swap" rel="stylesheet">
+<style>
+:root{--primary:#3b82f6;--light:#dbeafe;--text:#1e3a5f;--muted:#6482a6}
+*{box-sizing:border-box;margin:0;padding:0;font-family:Quicksand,sans-serif}
+body{background:#f0f7ff;color:var(--text);max-width:480px;margin:0 auto;padding:20px 16px}
+.card{background:#fff;border-radius:22px;padding:20px;margin-bottom:16px}
+.card-title{font-weight:700;margin-bottom:12px}
+.mini-pill{flex:1;min-width:80px;padding:9px;border-radius:12px;border:1.5px solid var(--light);background:#fff;color:var(--muted);font-weight:700;cursor:pointer;text-align:center}
+.mini-pill.active{background:var(--light);color:var(--text);border-color:var(--primary)}
+.btn-spin{width:100%;padding:15px;border:0;border-radius:14px;background:#2563eb;color:#fff;font-size:16px;font-weight:700;cursor:pointer}
+.btn-spin:disabled{opacity:.6}
+.form-group{margin-bottom:12px}
+.form-input{width:100%;padding:11px;border-radius:12px;border:1.5px solid var(--light);font-size:16px}
+.spot-row-sub{font-size:13px;color:var(--muted);margin-top:10px}
+.nav{display:none}
+#cam{display:none;width:100%;border-radius:14px;transform:scaleX(-1);margin-bottom:10px}
+#count{text-align:center;font-size:48px;font-weight:700;min-height:60px}
+</style></head><body>
+<div id="app"><div class="card"><video id="cam" autoplay muted playsinline></video><div id="count" aria-live="polite"></div>
+<button type="button" class="btn-spin" id="shoot">Start camera</button></div><nav class="nav"></nav></div>
+<script>function switchTab(){}</script>
+<style>
+  .booth-canvas{display:block;max-width:100%;max-height:70vh;margin:0 auto;border-radius:6px;box-shadow:0 10px 28px rgba(30,58,95,.2)}
+  .booth-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+  .booth-row .mini-pill{display:flex;align-items:center;justify-content:center}
+  .booth-row input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+  .booth-row label:focus-within{outline:3px solid var(--primary)}
+  #boothSaved img{width:100%;margin-top:10px}
+  @media (min-width:900px){
+    body{max-width:1040px;padding:96px 24px 32px}
+    .nav{top:16px;bottom:auto;max-width:440px;border-radius:30px;padding:8px 0}
+    #tab-home.active,#tab-date.active,#tab-booth.active{display:grid;grid-template-columns:1fr 1fr;gap:0 20px;align-items:start}
+    #tab-date>.card:first-child{grid-row:span 2}
+  }
+  @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<script>
+(function () {
+  var shots = [null, null, null], slot = 0, count = 3, frame = 'Pond', stickers = true;
+  var frames = {
+    Pond:  { bg: '#bfe8ae', ink: '#24551a', deco: ['🐸', '🪷'] },
+    Sky:   { bg: '#3b82f6', ink: '#ffffff', deco: ['💙', '✨'] },
+    Cream: { bg: '#fffaf0', ink: '#1e3a5f', deco: ['🥰', '☕'] },
+    Night: { bg: '#172554', ink: '#dbeafe', deco: ['⭐', '🌙'] }
+  };
+  function pills(list, group) {
+    return list.map(function (p) {
+      return '<button type="button" class="mini-pill' + (p[2] ? ' active' : '') + '" data-' + group + '="' + p[0] + '">' + p[1] + '</button>';
+    }).join('');
+  }
+  var section = document.createElement('div');
+  section.id = 'tab-booth';
+  section.className = 'tab-content';
+  section.innerHTML =
+    '<div class="card"><canvas id="boothCanvas" class="booth-canvas"></canvas></div>' +
+    '<div class="card"><div class="card-header-row"><div class="card-title">📸 Our photobooth</div></div>' +
+    '<div class="booth-row">' + pills([[3, 'Strip of 3', true], [1, 'Polaroid']], 'count') + '</div>' +
+    '<div class="booth-row" id="slotRow">' + pills([[0, 'Photo 1', true], [1, 'Photo 2'], [2, 'Photo 3']], 'slot') + '</div>' +
+    '<div class="booth-row"><label class="mini-pill">📷 Take photo<input type="file" accept="image/*" capture="user"></label>' +
+    '<label class="mini-pill">🖼️ From gallery<input type="file" accept="image/*"></label></div>' +
+    '<div class="booth-row">' + pills([['Pond', 'Pond', true], ['Sky', 'Sky'], ['Cream', 'Cream'], ['Night', 'Night']], 'frame') + '</div>' +
+    '<div class="booth-row">' + pills([['on', 'Stickers on', true], ['off', 'Stickers off']], 'stick') + '</div>' +
+    '<div class="form-group"><input id="boothCaption" class="form-input" maxlength="30" value="Jenny &amp; me 🐸💙" aria-label="Caption"></div>' +
+    '<button type="button" class="btn-spin" id="boothSave">Download photo</button>' +
+    '<div id="boothSaved"></div></div>';
+
+  var app = document.getElementById('app');
+  var nav = app.querySelector('.nav');
+  app.insertBefore(section, nav);
+  var navBtn = document.createElement('button');
+  navBtn.className = 'nav-btn';
+  navBtn.innerHTML = '<span class="nav-icon">📸</span><span>Booth</span>';
+  navBtn.onclick = function () { switchTab('booth', navBtn); draw(); };
+  nav.appendChild(navBtn);
+
+  var canvas = document.getElementById('boothCanvas');
+  var caption = document.getElementById('boothCaption');
+  var saved = document.getElementById('boothSaved');
+
+  function draw() {
+    var f = frames[frame];
+    var w = 900, pad = 50, pw = 800, ph = count === 3 ? 600 : 900;
+    canvas.width = w;
+    canvas.height = pad + count * (ph + 30) + 190;
+    var c = canvas.getContext('2d');
+    c.fillStyle = f.bg;
+    c.fillRect(0, 0, w, canvas.height);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    for (var i = 0; i < count; i++) {
+      var y = pad + i * (ph + 30), img = shots[i];
+      if (img) {
+        var s = Math.max(pw / img.width, ph / img.height);
+        var sw = pw / s, sh = ph / s;
+        c.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, pad, y, pw, ph);
+      } else {
+        c.fillStyle = '#e8eef7';
+        c.fillRect(pad, y, pw, ph);
+        c.fillStyle = '#6482a6';
+        c.font = '600 44px Quicksand, sans-serif';
+        c.fillText('Photo ' + (i + 1), w / 2, y + ph / 2);
+      }
+      if (stickers) {
+        c.font = '80px sans-serif';
+        c.fillText(f.deco[0], i % 2 ? w - 70 : 70, y + 30);
+        c.fillText(f.deco[1], i % 2 ? 70 : w - 70, y + ph - 30);
+      }
+    }
+    c.fillStyle = f.ink;
+    c.font = 'italic 600 54px "Playfair Display", serif';
+    c.fillText(caption.value, w / 2, canvas.height - 125, pw);
+    c.font = '600 30px Quicksand, sans-serif';
+    c.fillText(new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }), w / 2, canvas.height - 60);
+  }
+
+  function select(attr, value) {
+    section.querySelectorAll('[data-' + attr + ']').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-' + attr) === String(value));
+    });
+  }
+
+  section.addEventListener('click', function (e) {
+    var d = e.target.dataset;
+    if (d.count) {
+      count = +d.count; slot = 0; select('count', count); select('slot', 0);
+      document.getElementById('slotRow').style.display = count === 1 ? 'none' : 'flex';
+    } else if (d.slot) { slot = +d.slot; select('slot', slot); }
+    else if (d.frame) { frame = d.frame; select('frame', frame); }
+    else if (d.stick) { stickers = d.stick === 'on'; select('stick', d.stick); }
+    else return;
+    saved.innerHTML = '';
+    draw();
+  });
+
+  section.querySelectorAll('input[type=file]').forEach(function (input) {
+    input.addEventListener('change', function () {
+      var file = input.files[0];
+      if (!file) return;
+      var img = new Image(), url = URL.createObjectURL(file), target = slot;
+      img.onload = function () {
+        shots[target] = img;
+        URL.revokeObjectURL(url);
+        slot = Math.min(target + 1, count - 1);
+        select('slot', slot);
+        saved.innerHTML = '';
+        draw();
+      };
+      img.onerror = function () { saved.textContent = 'That photo could not be opened. Try a JPG or PNG.'; };
+      img.src = url;
+      input.value = '';
+    });
+  });
+
+  caption.addEventListener('input', draw);
+
+  document.getElementById('boothSave').onclick = function () {
+    if (shots.slice(0, count).some(function (s) { return !s; })) {
+      saved.textContent = 'Add all your photos first.';
+      return;
+    }
+    draw();
+    var data = canvas.toDataURL('image/jpeg', 0.92);
+    var a = document.createElement('a');
+    a.href = data;
+    a.download = 'lalove-photobooth-' + Date.now() + '.jpg';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    saved.innerHTML = '<p class="spot-row-sub">If nothing downloaded, press and hold the picture below to save it.</p><img alt="Your photobooth picture">';
+    saved.querySelector('img').src = data;
+  };
+
+
+  section.className = '';
+  var video = document.getElementById('cam'), shoot = document.getElementById('shoot'), label = document.getElementById('count');
+  function wait() { return new Promise(function (r) { setTimeout(r, 1000); }); }
+  shoot.onclick = async function () {
+    shoot.disabled = true;
+    try {
+      if (!video.srcObject) {
+        video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 } } });
+        video.style.display = 'block';
+        label.textContent = '';
+        shoot.textContent = 'Start countdown';
+      } else {
+        var total = count;
+        for (var i = 0; i < total; i++) {
+          for (var n = 3; n > 0; n--) { label.textContent = n; await wait(); }
+          var shot = document.createElement('canvas');
+          shot.width = video.videoWidth; shot.height = video.videoHeight;
+          var x = shot.getContext('2d');
+          x.translate(shot.width, 0); x.scale(-1, 1);
+          x.drawImage(video, 0, 0);
+          shots[i] = shot;
+          label.textContent = '📸';
+          draw();
+          await wait();
+        }
+        label.textContent = '';
+        shoot.textContent = 'Retake';
+      }
+    } catch (e) {
+      label.textContent = '';
+      section.insertAdjacentHTML('afterbegin', '<p class="spot-row-sub">The camera did not start. Allow camera access in your browser, or use the buttons below.</p>');
+    }
+    shoot.disabled = false;
+  };
+  draw();
+})();
+</script>
+</body></html>
